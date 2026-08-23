@@ -30,6 +30,7 @@
          (e: "open-secrets-modal"): void                      // onOpenSecretsModal
          (e: "open-favicon-emoji-picker"): void                // onOpenFaviconEmojiPicker
          (e: "open-embed-modal"): void                        // onOpenEmbedModal
+         (e: "open-deploy-modal"): void                       // onOpenDeployModal
          (e: "next-conversation"): void                       // onNextConversation
          (e: "previous-conversation"): void                   // onPreviousConversation
          (e: "next-user-message"): void                       // onNextUserMessage
@@ -187,6 +188,7 @@ const emit = defineEmits<{
   (e: "open-secrets-modal"): void;
   (e: "open-favicon-emoji-picker"): void;
   (e: "open-embed-modal"): void;
+  (e: "open-deploy-modal"): void;
   (e: "next-conversation"): void;
   (e: "previous-conversation"): void;
   (e: "next-user-message"): void;
@@ -235,6 +237,7 @@ const ICON_SMILE = `${SVG_OPEN}<circle cx="12" cy="12" r="9" stroke-width="2" />
 const ICON_CODE = `${SVG_OPEN}<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" /></svg>`;
 const ICON_FLAG = `${SVG_OPEN}<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 21V5a2 2 0 012-2h11l-2 4 2 4H5v10" /></svg>`;
 const ICON_LOCK = `${SVG_OPEN}<rect x="5" y="11" width="14" height="10" rx="2" stroke-width="2" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 018 0v4" /></svg>`;
+const ICON_UPLOAD = `${SVG_OPEN}<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19V5m0 0l-7 7m7-7l7 7M3 21h18" /></svg>`;
 const ICON_MARKDOWN = `${SVG_OPEN}<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" /></svg>`;
 // The overflow menu's Brevity icon (a list), redrawn for the palette's 16px box:
 // the menu version's hairline strokes and 1.4r dots vanish at this size.
@@ -628,6 +631,19 @@ const actionItems = computed<CommandItem[]>(() => {
       emit("close");
     },
     keywords: ["secret", "password", "key", "token", "credential"],
+  });
+
+  items.push({
+    id: "deploy-to-vm",
+    type: "action",
+    title: "Deploy to new exe.dev VM",
+    subtitle: "Forklift the current project directory onto a fresh VM",
+    icon: ICON_UPLOAD,
+    action: () => {
+      emit("open-deploy-modal");
+      emit("close");
+    },
+    keywords: ["deploy", "forklift", "production", "vm", "exe", "ship", "release"],
   });
 
   items.push({
