@@ -36,6 +36,7 @@ import (
 	"shelley.exe.dev/mcp"
 	"shelley.exe.dev/modelproviders"
 	"shelley.exe.dev/models"
+	"shelley.exe.dev/server/deploy"
 	"shelley.exe.dev/server/notifications"
 	"shelley.exe.dev/server/resource"
 	"shelley.exe.dev/siwc"
@@ -558,6 +559,9 @@ type Server struct {
 	// independent DBs don't share state.
 	cacheMasterSecretMu    sync.Mutex
 	cacheMasterSecretCache []byte
+
+	// deployManager owns "deploy to new exe.dev VM" runs (serialized).
+	deployManager *deploy.Manager
 }
 
 // NewServer creates a new server instance
@@ -610,6 +614,7 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 	s.fileListCache = newFileListCache()
 	s.integrationSkills = newIntegrationSkillCache(logger, currentIntegrationSkillDiscoverer(logger))
 	s.listIntegrations = listCurrentIntegrations
+	s.deployManager = deploy.NewManager(nil) // runs persisted on completion via persistRun
 
 	// Persistent terminal sessions live alongside the database so that they
 	// survive shelley restarts. In tests DBPath is empty; use a unique dir so
@@ -814,6 +819,9 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	api.HandleFunc("GET /api/defaults/{key}", s.handleGetDefault)
 	api.HandleFunc("POST /api/defaults/{key}", s.handlePostDefault)
 	api.HandleFunc("DELETE /api/defaults/{key}", s.handleDeleteDefault)
+
+	// Deploy-to-new-VM (forklift) API
+	s.RegisterDeployRoutes(mux)
 
 	// Version endpoints
 	mux.HandleFunc("GET /version", s.handleVersion)
