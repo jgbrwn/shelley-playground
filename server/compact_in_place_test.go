@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -74,6 +75,13 @@ func (c *compactTestConversation) turn(msg string) {
 	// The manager learns the turn ended just after its end is stored; a
 	// message sent in between would be queued, as if mid-turn.
 	waitFor(c.t, 10*time.Second, func() bool { return c.endTurns() > before && !manager.IsAgentWorking() })
+	ctx, cancel := context.WithTimeout(c.t.Context(), 10*time.Second)
+	defer cancel()
+	select {
+	case <-manager.idle():
+	case <-ctx.Done():
+		c.t.Fatalf("waiting for turn to finish: %v", ctx.Err())
+	}
 }
 
 // rows returns the conversation's rows decoded as LLM messages, by sequence id.
