@@ -84,6 +84,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_resolve_upstream_conflicts.py
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_check_deleted_paths.py
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_copilot_resolve.py
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_sync_base.py
           (cd ui && pnpm run type-check && pnpm run type-check:vue && pnpm run lint)
           go vet ./...
 
