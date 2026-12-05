@@ -1,7 +1,7 @@
 # Maintaining the Shelley Playground fork
 
 This fork keeps the deploy-to-exe.dev feature while rebasing nightly onto
-`boldsoftware/shelley` main. The goal is that the sync needs **no human or AI
+`boldsoftware/shelley`'s newest release. The goal is that the sync needs **no human or AI
 intervention** for ordinary upstream churn, and that whatever does need one
 can never reach `main` and is never silent.
 
@@ -9,22 +9,32 @@ can never reach `main` and is never silent.
 
 `.github/workflows/sync-upstream.yml`, daily at 03:00 UTC and on demand:
 
-1. **Rebase** the fork's commits onto upstream main (`scripts/sync_rebase.sh`).
+1. **Choose the base.** The newest upstream release tag, but only if
+   upstream's own Test passed on it (`scripts/sync_base.sh`), so the fork
+   follows releases rather than carrying upstream's commits in flight and
+   never builds on a release upstream's CI did not prove. A release whose
+   Test failed or has not finished stops the sync; a release that is merely
+   newer than the current base is picked up by the next run. Upstream's tags
+   are on its `main`, and upstream's nightly recuts them, so this normally
+   lags upstream `main` by well under a day.
+2. **Rebase** the fork's commits onto that base (`scripts/sync_rebase.sh`).
    Each conflict goes to `scripts/resolve_upstream_conflicts.py`, which
    composes it or refuses (see [the resolver](#the-resolver-compose-or-refuse)).
    What it refuses goes to [Copilot](#copilot-for-edit-vs-edit-conflicts)
    when that is set up. A fork commit left with no changes, because upstream
    adopted it, is dropped.
-2. **Check** that no fork-only file still references a path upstream deleted
+3. **Check** that no fork-only file still references a path upstream deleted
    (`scripts/check_deleted_paths.py`; see below).
-3. **Push the candidate** to the `sync-candidate` branch, and run the full
+4. **Push the candidate** to the `sync-candidate` branch, and run the full
    `Test` workflow on it: the Go and UI test suites, all four release builds,
-   TypeScript and Vue type-checks, lint, `go vet`, and the resolver tests.
-4. **Promote** the candidate to `main` only if Test passed, with a lease on
+   TypeScript and Vue type-checks, lint, `go vet`, and all the fork's
+   script tests.
+5. **Promote** the candidate to `main` only if Test passed, with a lease on
    the `main` the sync started from. The push runs Test and Release as usual.
 
-If upstream has not moved, the sync only releases when the current commit's
-version tag is missing.
+If the base has not moved, the sync only releases when the current commit's
+version tag is missing. A run that finds no acceptable upstream release says
+so in its log and exits successfully, without opening an issue.
 
 Any failed stage opens an issue labelled **`sync-failure`** (or comments on
 the open one) with the stage, the run link and, for a refused conflict, the
@@ -33,10 +43,19 @@ A failed candidate stays on `sync-candidate` for inspection, and `main` keeps
 the last good release. A failure is retried by the next night's run, which
 also picks up any fix pushed in between.
 
+**When upstream's own code is the failure** (a test that fails on upstream's
+`main` too, a flaky suite), nothing on this side can fix it: leave the issue
+open. The next run refuses that base and its log names the release and links
+upstream's failing Test; the sync goes green and closes the issue as soon as
+upstream releases a fix. Only fix a failure that is genuinely the fork's.
+
 ## Triage the actual failure first
 
 Start from the `sync-failure` issue: it names the stage that failed.
 
+- **Choosing the base** — upstream's newest release did not pass upstream's
+  Test. The log links the release and the run. Nothing to do but wait; see
+  above.
 - **Rebasing** — the resolver refused an edit-vs-edit conflict, and Copilot
   was not set up, declined, or produced a result that failed a check (the
   issue says which). Read the reason and the combined diff in the issue. Decide what the result should be,
@@ -190,6 +209,30 @@ failure classes merge **cleanly** and still break the tree:
    deleted `db.Tx.Exec`; three syncs rebased cleanly over a tree that no
    longer compiled, and the broken `main` was only caught by Test afterwards.
    The candidate gate now catches this before `main` moves.
+
+### The base gate: releases, not main
+
+`scripts/sync_base.sh` picks the base. Upstream tags every build on `main`
+and recuts tags through the day, so the newest tag is normally less than a day
+behind `upstream/main`; taking it means the fork never carries upstream's
+commits in flight. The gate then asks upstream's own Actions for the `Test`
+run on that commit and requires `completed/success`, polling for up to an hour
+when the release is fresh. A release whose Test failed is refused outright,
+with the release and run named in the sync log.
+
+Consequences worth knowing:
+
+- **A run that never completes upstream's Test opens one issue a night.** The
+  sync-failure issue lists the release and why; that is the intended signal,
+  not noise to silence. If upstream never fixes it, the alternative is to pin
+  a base by hand and accept that the fork stops moving.
+- **Pinning by hand is not a feature.** To stop following new releases for a
+  while, disable the workflow; to move to a specific release, do the rebase by
+  hand as [Verify before pushing](#verify-before-pushing) describes. Do not
+  add a second code path to the sync for it.
+- **The local replay ignores the gate.** `scripts/replay_sync_history.py`
+  passes each historical upstream base straight to `sync_rebase.sh`, which is
+  what makes it a test of the resolver rather than of upstream's CI.
 
 ## Copilot for edit-vs-edit conflicts
 
