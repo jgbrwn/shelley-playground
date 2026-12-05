@@ -359,16 +359,39 @@ on successful tests; don't trade correctness for a green badge.
 
 ## Publish and preview
 
+The sync rewrites `main` every night, so a local branch goes stale within a
+day: work on top of `playground/main`, never on an old copy of `custom`.
+
 ```bash
 git fetch playground main
-# Check that remote main has not advanced beyond the head you investigated.
-test "$(git merge-base custom origin/main)" = "$(git rev-parse origin/main)"
+git switch -C custom playground/main   # start from what main actually is
+# ... make changes, build, test, commit ...
+```
+
+Before pushing, prove the push cannot rewind `main`. A lease does **not** do
+this: `--force-with-lease` only rejects a branch that moved since your last
+fetch, so pushing a stale lineage that still contains *your* last commit
+succeeds and silently drops every nightly sync in between. On 2026-12-05 that
+is exactly what happened, and `main` went from upstream base `v0.2127` back to
+`v0.1834`; the commit count fell from 2186 to 1894.
+
+```bash
+git fetch playground main
+git merge-base --is-ancestor playground/main custom \
+  || echo "STOP: local branch does not contain remote main"
 git push --force-with-lease playground custom:main
 ```
 
-The lease prevents clobbering a concurrent remote update. Check the actual
-Test and Release conclusions for the pushed SHA, then verify the release tag.
-Do not confuse an older failed attempt or queued Release with a new failure.
+That ancestry test is the check that matters. After pushing, check the actual
+Test and Release conclusions for the pushed SHA, and verify the release tag's
+commit count is at least what it was: a lower `v0.N` means a rewind. Do not
+confuse an older failed attempt or queued Release with a new failure.
+
+**Recovering a rewind.** The dropped commits still exist in the remote's
+reflog, a previously fetched tag or branch, or a `sync-candidate`. Cherry-pick
+only the commits that are not already on the good lineage (`git cherry` shows
+which), verify the fork's script tests and `actionlint`, then push with the
+ancestry test above.
 
 Build with `make build-custom`, never plain `make build` for the preview:
 the customized stamp prevents mainline binary self-updates discarding the fork.
