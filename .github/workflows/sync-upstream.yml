@@ -1,13 +1,20 @@
 name: Sync upstream & release
 
 # Keeps shelley-playground fresh: every day at 03:00 UTC (and on demand),
-# fetch upstream boldsoftware/shelley main, rebase the playground commits
-# onto it, and publish. The rebased tree is pushed to the sync-candidate
+# fetch upstream boldsoftware/shelley, rebase the playground commits onto its
+# newest release, and publish. The rebased tree is pushed to the sync-candidate
 # branch and must pass the Test workflow there before it becomes main, so an
 # automatic conflict resolution can never ship a broken main; a candidate
 # that fails stays on that branch for inspection. Promoting main runs Test
 # and then Release as for any push. If upstream hasn't moved, release this
 # commit only when its version tag does not exist.
+#
+# The base is upstream's newest release tag, not upstream main, and only once
+# upstream's Test passed on it (scripts/sync_base.sh): the fork follows
+# releases, so it never carries upstream's commits in flight or builds on a
+# release upstream's own CI did not prove. If a sync fails because upstream's
+# code is at fault, leave the sync-failure issue open: the next run refuses
+# the same base and says why, and syncs as soon as upstream releases a fix.
 #
 # Conflicts the deterministic resolver refuses (both sides edited the same
 # lines) go to Copilot CLI when the COPILOT_GITHUB_TOKEN secret is set. Its
@@ -34,10 +41,14 @@ jobs:
   rebase:
     runs-on: ubuntu-latest
     env:
+      # The base gate reads upstream's own CI runs.
+      GH_TOKEN: ${{ secrets.PLAYGROUND_SYNC_TOKEN }}
       HAS_COPILOT: ${{ secrets.COPILOT_GITHUB_TOKEN != '' }}
     outputs:
       rebased: ${{ steps.check.outputs.rebased }}
       main: ${{ steps.check.outputs.main }}
+      base: ${{ steps.check.outputs.base }}
+      tag: ${{ steps.check.outputs.tag }}
       candidate: ${{ steps.candidate.outputs.sha }}
     steps:
       - name: Checkout playground main
@@ -70,23 +81,31 @@ jobs:
           fi
           git fetch upstream main --tags --prune
 
-      - name: Check upstream state
+      - name: Choose the upstream release to follow
         id: check
         run: |
           set -e
           echo "main=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
-          UPSTREAM_TIP=$(git rev-parse upstream/main)
-          BASE=$(git merge-base HEAD upstream/main)
-          if [ "$UPSTREAM_TIP" = "$BASE" ]; then
-            echo "Upstream unchanged (tip=$UPSTREAM_TIP). No rebase needed."
+          if ! output=$(scripts/sync_base.sh); then
+            echo "No upstream release to follow yet; nothing to do."
+            echo "rebased=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          echo "$output"
+          BASE=$(echo "$output" | sed -n 's/^base=//p')
+          echo "tag=$(echo "$output" | sed -n 's/^tag=//p')" >> $GITHUB_OUTPUT
+          echo "base=$BASE" >> $GITHUB_OUTPUT
+          MERGE_BASE=$(git merge-base HEAD "$BASE")
+          if [ "$MERGE_BASE" = "$BASE" ]; then
+            echo "Already based on $BASE. No rebase needed."
             echo "rebased=false" >> $GITHUB_OUTPUT
           else
-            echo "Upstream moved: base=$BASE tip=$UPSTREAM_TIP"
-            git log --oneline --boundary HEAD...upstream/main | head -n 20
+            # Fork commits the release does not contain yet.
+            git log --oneline --boundary "$MERGE_BASE"..HEAD | head -n 20
             echo "rebased=true" >> $GITHUB_OUTPUT
           fi
 
-      - name: Rebase onto upstream/main
+      - name: Rebase onto the upstream release
         id: rebase
         if: steps.check.outputs.rebased == 'true'
         env:
@@ -97,12 +116,13 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_resolve_upstream_conflicts.py
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_check_deleted_paths.py
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_copilot_resolve.py
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_sync_base.py
           BASE=$(git rev-parse HEAD)
           # Rebasing rewrites scripts/, so run copies from outside the tree.
           TOOLS="$RUNNER_TEMP/sync-tools"
           mkdir -p "$TOOLS"
           cp scripts/sync_rebase.sh scripts/resolve_upstream_conflicts.py scripts/copilot_resolve.py "$TOOLS"
-          "$TOOLS/sync_rebase.sh" upstream/main "$RUNNER_TEMP/sync"
+          "$TOOLS/sync_rebase.sh" "${{ steps.check.outputs.base }}" "$RUNNER_TEMP/sync"
 
           if git grep -n -E '^(<<<<<<<|=======|>>>>>>>)' -- .; then
             echo "::error::Rebase left conflict markers in the tree"

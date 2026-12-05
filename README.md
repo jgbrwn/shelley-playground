@@ -181,18 +181,22 @@ The agent has the custom commits and their messages for context and will ask whe
 This fork's GitHub Actions keep releases fresh without manual intervention:
 
 - **`.github/workflows/sync-upstream.yml`** ("Sync upstream & release") runs daily at 03:00 UTC (and on demand via `workflow_dispatch`); sync runs are serialized.
-  1. Fetches `boldsoftware/shelley` `main` as `upstream`.
-  2. Checks whether `upstream/main` has moved beyond the playground's merge-base.
-  3. Attempts `git rebase` of the playground commits onto `upstream/main`.
-  4. Resolves known conflict shapes through `scripts/resolve_upstream_conflicts.py` — additive `server/server.go` lines, the two README regions this fork replaces, the chat-toolbar/menu wiring, `go.sum`, and the fork's deliberate release-workflow differences. It is fail-closed: an unrecognised shape logs the combined diff and aborts without force-pushing. See [`docs/maintaining-the-fork.md`](docs/maintaining-the-fork.md) for how to teach it a new shape.
-  5. On success, pushes the rebased `main`; that push runs `Test`, whose successful result triggers `release.yml` for the tested commit.
-  6. If upstream hasn't moved, generates a new `v0.N.9OCTAL` tag (same scheme as upstream) for the current HEAD and, when needed, builds UI + templates and runs **GoReleaser** to publish cross-compiled binaries (linux/darwin, amd64/arm64) directly to this repo's Releases page.
+  1. Fetches `boldsoftware/shelley` `main` and tags as `upstream`.
+  2. **Chooses the base:** upstream's newest release tag, and only once upstream's own `Test` passed on it (`scripts/sync_base.sh`). The fork follows releases, so it never carries upstream's commits in flight and never builds on a release upstream's CI did not prove.
+  3. Rebases the playground commits onto that base (`scripts/sync_rebase.sh`). Each conflict goes to `scripts/resolve_upstream_conflicts.py`, which composes it when at most one side edited those lines and refuses when both did. What it refuses goes to **GitHub Copilot CLI** (Copilot Free is enough) when the `COPILOT_GITHUB_TOKEN` secret is set: it may edit only the conflicted files, its result is verified, and a fork commit upstream already adopted is dropped. Anything still unresolved fails the sync.
+  4. Checks that no fork-only file references a path upstream deleted (`scripts/check_deleted_paths.py`).
+  5. Pushes the result to the `sync-candidate` branch and runs the full `Test` workflow on it. **Only a passing candidate is promoted** to `main`; a failing one stays on that branch for inspection, with `main` unchanged.
+  6. If the base hasn't moved, generates a new `v0.N.9OCTAL` tag (same scheme as upstream) for the current HEAD and, when needed, builds UI + templates and runs **GoReleaser** to publish cross-compiled binaries (linux/darwin, amd64/arm64) directly to this repo's Releases page.
+
+  A failure opens (or comments on) a **`sync-failure`** issue naming the stage that failed, and the next success closes it. A Copilot resolution that reaches `main` opens a **`sync-ai-resolved`** issue showing its choices for review after the fact.
+
+- **`.github/workflows/copilot-rehearsal.yml`** replays a historical sync with a known-correct answer, pushes nothing, and compares Copilot's resolutions with what actually shipped. Run it after changing the Copilot instructions; see [`docs/maintaining-the-fork.md`](docs/maintaining-the-fork.md).
 
 - **`.github/workflows/release.yml`** (mirrored from upstream, trimmed) triggers on successful `Test` runs and is the secondary release path for manual pushes and rebased nightly pushes. Releases are serialized and retries skip an already-published tag. `.goreleaser.yml` is retargeted to **`jgbrwn/shelley-playground`**. The playground drops three upstream steps that don't apply to a fork: the Homebrew cask (upstream's `boldsoftware/tap` remains canonical), the headless-shell Chromium release (downloaded from upstream at build time), and the GitHub Pages version-metadata publisher.
 
-In short: if upstream ships, this fork ships the next morning, fully rebased and released. And if you push to `main` manually, the test→release chain publishes too.
+In short: if upstream ships a release that passes its own tests, this fork ships the next morning, fully rebased, tested and released. And if you push to `main` manually, the test→release chain publishes too.
 
-> **Maintaining the fork:** when a sync fails, or before changing anything that lives near upstream code, read [`docs/maintaining-the-fork.md`](docs/maintaining-the-fork.md). It records where fork documentation belongs, how to teach the resolver a new conflict shape, which conflicts must keep aborting, the `make build-custom`-before-`go test` ordering, and how to verify a rebase before pushing.
+> **Maintaining the fork:** when a sync fails, or before changing anything that lives near upstream code, read [`docs/maintaining-the-fork.md`](docs/maintaining-the-fork.md). It records where fork documentation belongs, how the sync picks its base and what to do when upstream itself is failing, how to teach the resolver a new conflict shape, which conflicts must keep aborting, the `make build-custom`-before-`go test` ordering, and how to verify a rebase before pushing.
 
 ---
 
