@@ -86,6 +86,7 @@ jobs:
         run: |
           set -e
           echo "main=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+          mkdir -p "$RUNNER_TEMP/sync"
           if ! output=$(scripts/sync_base.sh); then
             echo "No upstream release to follow yet; nothing to do."
             echo "rebased=false" >> $GITHUB_OUTPUT
@@ -93,7 +94,8 @@ jobs:
           fi
           echo "$output"
           BASE=$(echo "$output" | sed -n 's/^base=//p')
-          echo "tag=$(echo "$output" | sed -n 's/^tag=//p')" >> $GITHUB_OUTPUT
+          TAG=$(echo "$output" | sed -n 's/^tag=//p')
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "base=$BASE" >> $GITHUB_OUTPUT
           MERGE_BASE=$(git merge-base HEAD "$BASE")
           if [ "$MERGE_BASE" = "$BASE" ]; then
@@ -103,6 +105,8 @@ jobs:
             # Fork commits the release does not contain yet.
             git log --oneline --boundary "$MERGE_BASE"..HEAD | head -n 20
             echo "rebased=true" >> $GITHUB_OUTPUT
+            # A failure later in this job would otherwise leave no report.
+            echo "Rebasing onto upstream $TAG ($BASE)." > "$RUNNER_TEMP/sync/sync-report.md"
           fi
 
       - name: Rebase onto the upstream release
