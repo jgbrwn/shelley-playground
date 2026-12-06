@@ -27,12 +27,23 @@ class SyncBaseTest(unittest.TestCase):
         stub = Path(self.temp) / "gh"
         stub.write_text(GH)
         stub.chmod(0o755)
-        self.env = {**os.environ, "PATH": f"{self.temp}:{os.environ['PATH']}"}
+        self.env = {
+            **os.environ,
+            "PATH": f"{self.temp}:{os.environ['PATH']}",
+            # The scratch repositories are not the checkout, so the workflow's
+            # git config does not reach them.
+            "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+        }
         root = Path(self.temp) / "repo"
         root.mkdir()
 
     def run_git(self, *args):
-        subprocess.run(["git", *args], cwd=Path(self.temp) / "repo", check=True, capture_output=True)
+        # Report git's own message when it fails; check=True alone hides it.
+        result = subprocess.run(["git", *args], cwd=Path(self.temp) / "repo",
+                                text=True, capture_output=True, env=self.env)
+        if result.returncode:
+            raise AssertionError(f"git {' '.join(args)}: {result.stderr.strip()}")
 
     def add(self, message: str, tag: str | None = None) -> str:
         self.run_git("commit", "-q", "--allow-empty", "-m", message)
