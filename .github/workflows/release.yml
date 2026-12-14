@@ -126,6 +126,24 @@ jobs:
             tar -czf "templates/$name.tar.gz" -C "templates/$name" --exclude='.DS_Store' .
           done
 
+      - name: Previous release
+        id: previous
+        if: steps.version.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PLAYGROUND_SYNC_TOKEN }}
+        run: |
+          set -e
+          # The sync rewrites history, so the previous release is never an
+          # ancestor of this commit and GoReleaser cannot find it: it then
+          # logs from the beginning and lists every commit ever. Name it
+          # explicitly, and the changelog is what changed since that release.
+          PREVIOUS=$(gh release list --limit 1 --exclude-drafts \
+            --json tagName --jq '.[0].tagName // empty')
+          echo "previous=$PREVIOUS" >> $GITHUB_OUTPUT
+          if [ -n "$PREVIOUS" ]; then
+            echo "Changelog since $PREVIOUS: $(git rev-list --count "$PREVIOUS"..HEAD 2>/dev/null || echo '?') commits"
+          fi
+
       - name: Run GoReleaser
         if: steps.version.outputs.skip != 'true'
         uses: goreleaser/goreleaser-action@v6
@@ -135,6 +153,8 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Without this a rebased release lists all history; see above.
+          GORELEASER_PREVIOUS_TAG: ${{ steps.previous.outputs.previous }}
 
 # The headless-shell (Chromium) release step is intentionally omitted from
 # the playground fork. Upstream Shelley publishes headless-shell as a separate
