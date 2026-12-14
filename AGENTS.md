@@ -45,3 +45,4 @@
     concrete value is genuinely unknowable; even then, spell it out if you can (e.g. `Default
     (on)` for a boolean toggle).
 17. All SQL queries use sqlc.
+18. Always write in English, in every reply and every artifact (commit messages, docs, issues, PR text). Never answer in another language, even when the user writes in one, and never mirror the language of a message you are replying to.
