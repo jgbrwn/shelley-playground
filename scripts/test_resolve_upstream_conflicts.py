@@ -301,6 +301,35 @@ class ComposeHunkTest(unittest.TestCase):
         with self.assertRaises(NotAdditive):
             resolve_hunk(["a = 1\n"], ["a = 0\n"], ["a = 2\n"])
 
+    def test_refuses_composing_two_new_declarations_of_one_name(self):
+        # 2026-12-15: upstream and the fork each rewrote the same wait line and
+        # each declared `manager, err :=`; composing both is not valid Go.
+        base = ["\twaitFor(t, before)\n"]
+        ours = ["\tmanager, err := getManager()\n", *base]
+        theirs = [*base, "\tmanager, err := getManager()\n"]
+        with self.assertRaises(NotAdditive) as caught:
+            resolve_hunk(ours, base, theirs)
+        self.assertIn("manager", str(caught.exception))
+
+    def test_refuses_composing_overlapping_declarations(self):
+        base = ["b()\n"]
+        ours = ["ctx, cancel := timeout()\n", "manager, err := get()\n", *base]
+        theirs = [*base, "ctx2, cancel2 := timeout()\n", "manager, err := get()\n"]
+        with self.assertRaises(NotAdditive):
+            resolve_hunk(ours, base, theirs)
+
+    def test_insertions_declaring_different_names_still_compose(self):
+        self.assertEqual(
+            resolve_hunk(["a := 1\n", "b\n"], ["b\n"], ["b\n", "c := 2\n"]),
+            ["a := 1\n", "b\n", "c := 2\n"],
+        )
+
+    def test_assignment_is_not_a_declaration(self):
+        self.assertEqual(
+            resolve_hunk(["a = 1\n", "b\n"], ["b\n"], ["b\n", "a = 2\n"]),
+            ["a = 1\n", "b\n", "a = 2\n"],
+        )
+
     def test_refuses_an_ambiguous_base(self):
         # The fork's side contains the base twice, so it is unknowable which
         # copy is the original and which was added.
