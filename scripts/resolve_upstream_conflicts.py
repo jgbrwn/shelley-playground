@@ -277,6 +277,21 @@ def around(side: list[str], base: list[str]) -> tuple[list[str], list[str]] | No
     return side[: hits[0]], side[hits[0] + n :]
 
 
+# `x := ...`, `x, y := ...`: a short variable declaration. Composing two
+# sides that each declare the same name in one scope produces "no new
+# variables on left side of :=", which is not valid Go.
+SHORT_DECL_RE = re.compile(r"^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:=")
+
+
+def short_declared(lines: list[str]) -> set[str]:
+    declared: set[str] = set()
+    for line in lines:
+        match = SHORT_DECL_RE.match(line)
+        if match:
+            declared |= {name.strip() for name in match.group(1).split(",")}
+    return declared
+
+
 def resolve_hunk(ours: list[str], base: list[str], theirs: list[str]) -> list[str]:
     """Compose a diff3 hunk when at most one side edited the base.
 
@@ -288,12 +303,24 @@ def resolve_hunk(ours: list[str], base: list[str], theirs: list[str]) -> list[st
         return ours
     up, fork = around(ours, base), around(theirs, base)
     if up and fork:
-        return up[0] + fork[0] + base + up[1] + fork[1]
-    if fork:
-        return fork[0] + ours + fork[1]
-    if up:
-        return up[0] + theirs + up[1]
-    raise NotAdditive("both sides edited the same lines")
+        result = up[0] + fork[0] + base + up[1] + fork[1]
+        upstream, fork_lines = up[0] + up[1], fork[0] + fork[1]
+    elif fork:
+        result = fork[0] + ours + fork[1]
+        upstream, fork_lines = ours, fork[0] + fork[1]
+    elif up:
+        result = up[0] + theirs + up[1]
+        upstream, fork_lines = up[0] + up[1], theirs
+    else:
+        raise NotAdditive("both sides edited the same lines")
+    # Both sides contributing a short declaration of one name to the same
+    # scope is "no new variables on left side of :=", which does not
+    # compile. Only this hunk is visible, so the names could be in separate
+    # blocks and the composition fine; a person or Copilot can tell.
+    clash = short_declared(upstream) & short_declared(fork_lines)
+    if clash:
+        raise NotAdditive("both sides declare " + ", ".join(sorted(clash)) + " with :=")
+    return result
 
 
 def resolve_additive(diff3: str) -> str:
